@@ -116,6 +116,12 @@ class MeshCore(
     private data class VoiceFrameRequest(val recipientPeerID: String?, val payload: ByteArray)
     private val voiceFrameQueue = Channel<VoiceFrameRequest>(capacity = 128)
     private val directPeers = ConcurrentHashMap.newKeySet<String>()
+    private val handshakeRecovery = NoiseHandshakeRecoveryDispatcher(
+        isPeerReachable = { peerID -> isActive && peerManager.isPeerActive(peerID) },
+        prepare = encryptionService::prepareHandshakeRecovery,
+        cancel = encryptionService::cancelHandshakeRecovery,
+        sendHandshake = ::broadcastNoiseHandshake
+    )
 
     val gossipSyncManager: GossipSyncManager =
         sharedGossipManager ?: GossipSyncManager(
@@ -138,6 +144,7 @@ class MeshCore(
 
     var delegate: MeshDelegate? = null
 
+    @Volatile
     private var isActive = false
 
     init {
@@ -147,6 +154,10 @@ class MeshCore(
         messageHandler.packetProcessor = packetProcessor
         peerManager.isPeerDirectlyConnected = { peerID -> directPeers.contains(peerID) }
         setupDelegates()
+        // A handshake that owns a retry timed out: retry once while the peer is reachable.
+        encryptionService.onHandshakeRecoveryRequired = { request ->
+            scope.launch { handshakeRecovery.handle(request) }
+        }
 
         if (sharedGossipManager == null) {
             gossipSyncManager.delegate = object : GossipSyncManager.Delegate {
@@ -368,6 +379,9 @@ class MeshCore(
                 return encryptionService.hasEstablishedSession(peerID)
             }
 
+            override fun hasOtherTransportNoiseSession(peerID: String): Boolean =
+                TransportBridgeService.hasOtherTransportSession(transport.id, peerID)
+
             override fun removeNoiseSession(peerID: String) {
                 try {
                     encryptionService.removePeer(peerID)
@@ -399,6 +413,9 @@ class MeshCore(
             override fun decryptChannelMessage(encryptedContent: ByteArray, channel: String): String? {
                 return delegate?.decryptChannelMessage(encryptedContent, channel)
             }
+
+            override fun hasMessage(messageID: String): Boolean =
+                com.bitchat.android.services.AppStateStore.hasSeenMessage(messageID)
 
             override fun onMessageReceived(message: BitchatMessage) {
                 if (hooks.onMessageReceived?.invoke(message) == false) return
@@ -525,7 +542,12 @@ class MeshCore(
         }
     }
 
-    fun sendMessage(content: String, mentions: List<String> = emptyList(), channel: String? = null) {
+    fun sendMessage(
+        content: String,
+        mentions: List<String> = emptyList(),
+        channel: String? = null,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
         if (content.isEmpty()) return
         scope.launch {
             val packet = BitchatPacket(
@@ -533,7 +555,7 @@ class MeshCore(
                 type = MessageType.MESSAGE.value,
                 senderID = MeshPacketUtils.hexStringToByteArray(myPeerID),
                 recipientID = SpecialRecipients.BROADCAST,
-                timestamp = System.currentTimeMillis().toULong(),
+                timestamp = timestampMs.toULong(),
                 payload = content.toByteArray(Charsets.UTF_8),
                 signature = null,
                 ttl = maxTtl
@@ -681,7 +703,7 @@ class MeshCore(
                     preparedPackets = built.fragments
                 )
                 PrivateMediaPreparation.Ready(
-                    PreparedPrivateMediaTransfer(transferId, built.wireMode) {
+                    PreparedPrivateMediaTransfer(transferId, built.wireMode, built.messageID) {
                         if (!isActive) {
                             false
                         } else {
@@ -952,22 +974,29 @@ class MeshCore(
     fun initiateNoiseHandshake(peerID: String) {
         scope.launch {
             try {
-                val handshakeData = encryptionService.initiateHandshake(peerID) ?: return@launch
-                val packet = BitchatPacket(
-                    version = 1u,
-                    type = MessageType.NOISE_HANDSHAKE.value,
-                    senderID = MeshPacketUtils.hexStringToByteArray(myPeerID),
-                    recipientID = MeshPacketUtils.hexStringToByteArray(peerID),
-                    timestamp = System.currentTimeMillis().toULong(),
-                    payload = handshakeData,
-                    ttl = maxTtl
-                )
-                val signedPacket = signPacketBeforeBroadcast(packet)
-                dispatchGlobal(RoutedPacket(signedPacket))
+                // A timeout owns one automatic retry, as on iOS.
+                val handshakeData = encryptionService.initiateHandshake(
+                    peerID,
+                    retryOnTimeout = true
+                ) ?: return@launch
+                broadcastNoiseHandshake(peerID, handshakeData)
             } catch (e: Exception) {
                 Log.e("MeshCore", "Failed to initiate Noise handshake with $peerID: ${e.message}")
             }
         }
+    }
+
+    private fun broadcastNoiseHandshake(peerID: String, handshakeData: ByteArray) {
+        val packet = BitchatPacket(
+            version = 1u,
+            type = MessageType.NOISE_HANDSHAKE.value,
+            senderID = MeshPacketUtils.hexStringToByteArray(myPeerID),
+            recipientID = MeshPacketUtils.hexStringToByteArray(peerID),
+            timestamp = System.currentTimeMillis().toULong(),
+            payload = handshakeData,
+            ttl = maxTtl
+        )
+        dispatchGlobal(RoutedPacket(signPacketBeforeBroadcast(packet)))
     }
 
     fun getPeerFingerprint(peerID: String): String? = peerManager.getFingerprintForPeer(peerID)

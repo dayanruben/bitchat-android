@@ -12,17 +12,20 @@ import com.bitchat.android.model.BitchatMessage
 import com.bitchat.android.model.DeliveryStatus
 import com.bitchat.android.model.NoisePayloadType
 import com.bitchat.android.noise.NoiseSession
+import com.bitchat.android.nostr.DmRelayListResolver
 import com.bitchat.android.nostr.NostrEmbeddedBitChat
 import com.bitchat.android.nostr.NostrIdentity
 import com.bitchat.android.nostr.NostrIdentityBridge
+import com.bitchat.android.nostr.NostrPeerInteropStore
+import com.bitchat.android.nostr.NostrPeerWireMode
 import com.bitchat.android.nostr.NostrProtocol
 import com.bitchat.android.nostr.NostrRelayManager
 import com.bitchat.android.service.MeshServiceHolder
 import com.bitchat.android.services.AppStateStore
 import com.bitchat.android.services.ContactIdentityResolver
 import com.bitchat.android.services.ConversationListPreferences
-import com.bitchat.android.ui.DataManager
-import com.bitchat.android.ui.NotificationManager
+import com.bitchat.android.services.DataManager
+import com.bitchat.android.service.notifications.NotificationManager
 import java.util.Date
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -183,7 +186,8 @@ internal class AndroidGroupEnvironment(
         PendingState.KEY_UPDATE -> mesh.sendGroupKeyUpdate(payload, peerID)
     }
 
-    override fun broadcastMessage(payload: ByteArray) = mesh.broadcastGroupMessage(payload)
+    override fun broadcastMessage(payload: ByteArray, recordForGossip: Boolean) =
+        mesh.broadcastGroupMessage(payload, recordForGossip)
 
     override val isNostrConnected: Boolean get() = relays.isDirectMessageRelayConnected
 
@@ -218,14 +222,37 @@ internal class AndroidGroupEnvironment(
         val identity = myNostrIdentity()
         if (content == null || identity == null) return post { onResult(false) }
         background.launch {
+            val format = if (NostrPeerInteropStore.shared.mode(pubkeyHex) == NostrPeerWireMode.BITCHAT_NIP44_V2) {
+                NostrProtocol.EnvelopeFormat.NIP44_V2
+            } else {
+                NostrProtocol.EnvelopeFormat.LEGACY_V2
+            }
             val event = runCatching {
-                NostrProtocol.createPrivateMessage(content, pubkeyHex, identity).single()
+                NostrProtocol.createBitchatPrivateMessage(
+                    content = content,
+                    recipientPubkey = pubkeyHex,
+                    senderIdentity = identity,
+                    preferredFormat = format
+                ).single()
             }.getOrNull()
             if (event == null) {
                 post { onResult(false) }
             } else {
                 NostrRelayManager.registerPendingGiftWrap(event.id)
-                relays.sendEventConfirmed(event) { accepted -> post { onResult(accepted) } }
+                val extraRelays = NostrPeerInteropStore.shared.dmRelays(pubkeyHex)
+                relays.sendEventConfirmed(event, extraRelayUrls = extraRelays) { accepted ->
+                    post { onResult(accepted) }
+                }
+                // As for direct messages, a NIP-44 v2 member's inbox list is refreshed and the
+                // event follows to inbox relays it advertises beyond the ones used above.
+                if (format == NostrProtocol.EnvelopeFormat.NIP44_V2) {
+                    runCatching {
+                        DmRelayListResolver.getInstance(context)
+                            .deliverToMissedInboxRelays(pubkeyHex, extraRelays) { missedRelays ->
+                                relays.sendEventToInboxRelays(event, missedRelays)
+                            }
+                    }
+                }
             }
         }
     }
@@ -256,9 +283,48 @@ internal class AndroidGroupEnvironment(
         isInForeground() && AppStateStore.selectedPrivateChatPeer.value == conversationID
 
     override fun notify(conversationID: String, title: String, text: String) {
-        notifications.setAppBackgroundState(!isInForeground())
-        notifications.setCurrentPrivateChatPeer(AppStateStore.selectedPrivateChatPeer.value)
+        syncNotificationContext()
         notifications.showPrivateMessageNotification(conversationID, title, text)
+    }
+
+    override fun notifyGroupInvite(conversationID: String, groupName: String, notice: String) {
+        syncNotificationContext()
+        notifications.showGroupInviteNotification(conversationID, groupName, notice)
+    }
+
+    override fun notifyGroupRemoved(conversationID: String, groupName: String) {
+        syncNotificationContext()
+        notifications.showGroupRemovedNotification(conversationID, groupName)
+    }
+
+    override fun notifyGroupAdminChanged(
+        conversationID: String,
+        groupName: String,
+        isNowAdmin: Boolean
+    ) {
+        syncNotificationContext()
+        notifications.showGroupAdminChangedNotification(conversationID, groupName, isNowAdmin)
+    }
+
+    override fun notifyCrewCheckIn(
+        conversationID: String,
+        groupName: String,
+        senderNickname: String,
+        checkIn: CrewCheckInPayload,
+        hasLocation: Boolean
+    ) {
+        syncNotificationContext()
+        notifications.showCrewCheckInNotification(
+            groupPeerID = conversationID,
+            groupName = groupName,
+            senderNickname = senderNickname,
+            checkIn = checkIn,
+            hasLocation = hasLocation
+        )
+    }
+
+    private fun syncNotificationContext() {
+        notifications.syncFocusFromApp()
     }
 
     private fun isInForeground(): Boolean =

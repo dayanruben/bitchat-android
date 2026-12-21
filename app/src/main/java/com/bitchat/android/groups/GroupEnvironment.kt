@@ -71,7 +71,7 @@ internal interface GroupEnvironment {
 
     /** Requires a peer ID from [connectedPeerID]. */
     fun sendState(payload: ByteArray, kind: PendingState, peerID: String)
-    fun broadcastMessage(payload: ByteArray)
+    fun broadcastMessage(payload: ByteArray, recordForGossip: Boolean = true)
 
     val isNostrConnected: Boolean
     /** [onResult] gets true once a relay has accepted the event. */
@@ -93,6 +93,16 @@ internal interface GroupEnvironment {
     fun addSystemMessage(text: String)
     fun isViewing(conversationID: String): Boolean
     fun notify(conversationID: String, title: String, text: String)
+    fun notifyGroupInvite(conversationID: String, groupName: String, notice: String)
+    fun notifyGroupRemoved(conversationID: String, groupName: String)
+    fun notifyGroupAdminChanged(conversationID: String, groupName: String, isNowAdmin: Boolean)
+    fun notifyCrewCheckIn(
+        conversationID: String,
+        groupName: String,
+        senderNickname: String,
+        checkIn: CrewCheckInPayload,
+        hasLocation: Boolean
+    )
 
     fun text(@StringRes id: Int, vararg arguments: Any): String
     fun schedule(delayMs: Long, action: () -> Unit): Cancellable

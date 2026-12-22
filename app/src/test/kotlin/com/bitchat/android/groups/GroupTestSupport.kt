@@ -249,6 +249,8 @@ internal class TestEnvironment(
     val nostrMessages = mutableListOf<ByteArray>()
     val requestedSessions = mutableListOf<String>()
     var openConversation: String? = null
+    /** Voice messages heard live, by the ID that their finalized message will have. */
+    val heardLive = mutableSetOf<String>()
     var hasIdentity = true
     var signingWorks = true
 
@@ -308,6 +310,7 @@ internal class TestEnvironment(
         payload: ByteArray,
         kind: PendingState,
         pubkeyHex: String,
+        conversationID: String?,
         onResult: (Boolean) -> Unit
     ) {
         sentStates += SentState(kind, payload, pubkeyHex)
@@ -324,6 +327,7 @@ internal class TestEnvironment(
     override fun sendMessageViaNostr(
         payload: ByteArray,
         pubkeyHex: String,
+        conversationID: String?,
         onResult: (Boolean) -> Unit
     ) {
         nostrMessages += payload
@@ -335,6 +339,9 @@ internal class TestEnvironment(
         if (conversation.any { it.id == message.id }) return false
         return conversation.add(message)
     }
+
+    override fun absorbLiveVoice(conversationID: String, message: BitchatMessage) =
+        heardLive.remove(message.id)
 
     override fun conversation(conversationID: String): List<BitchatMessage> =
         messages[conversationID].orEmpty().toList()

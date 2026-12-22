@@ -23,7 +23,6 @@ class GroupChatSession @Inject constructor(
     private val sessionScope: ChatSessionScope
 ) {
     val groups: StateFlow<List<BitchatGroup>> = groupRuntime.groups
-    val unseenGroupIDs: StateFlow<Set<String>> = groupRuntime.unseenGroupIDs
 
     /** [onAccepted] gets false when the message was refused, so that its draft can be kept. */
     fun sendGroupMessage(
@@ -84,4 +83,10 @@ class GroupChatSession @Inject constructor(
     suspend fun inviteCandidates() = groupRuntime.inviteCandidates()
 
     suspend fun memberRoutes(groupPeerID: String) = groupRuntime.memberRoutes(groupPeerID)
+
+    fun liveVoiceTarget(groupPeerID: String) = groupRuntime.liveVoiceTarget(groupPeerID)
+
+    fun liveListenerCount(groupPeerID: String) = groupRuntime.liveListenerCount(groupPeerID)
+
+    fun prepareLiveVoice(groupPeerID: String) = groupRuntime.prepareLiveVoice(groupPeerID)
 }

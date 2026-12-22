@@ -19,6 +19,7 @@ import com.bitchat.android.geohash.GeohashBookmarksStore
 import com.bitchat.android.geohash.LocationChannelManager
 import com.bitchat.android.groups.BitchatGroup
 import com.bitchat.android.groups.GroupCommandResult
+import com.bitchat.android.groups.GroupIds
 import com.bitchat.android.groups.GroupRuntime
 import com.bitchat.android.identity.SecureIdentityStateManager
 import com.bitchat.android.mesh.BluetoothMeshService
@@ -241,6 +242,7 @@ class ChatViewModel @Inject constructor(
                 contactFavorites = contactFavorites,
                 geohashSession = geohashSession,
                 privateChatSession = privateChatSession,
+                groupRuntime = groupRuntime,
                 meshAccess = meshAccess,
                 sessionScope = sessionScope
             )
@@ -352,7 +354,6 @@ class ChatViewModel @Inject constructor(
     internal val conversationStoreState = AppStateStore.conversationStoreState
     internal val conversations: StateFlow<List<ConversationSummary>> = conversationDirectory.conversations
     val groups: StateFlow<List<BitchatGroup>> = groupChatSession.groups
-    val unseenGroupIDs: StateFlow<Set<String>> = groupChatSession.unseenGroupIDs
     val joinedChannels: StateFlow<Set<String>> = state.joinedChannels
     val currentChannel: StateFlow<String?> = state.currentChannel
     val channelMessages: StateFlow<Map<String, List<BitchatMessage>>> = state.channelMessages
@@ -413,9 +414,20 @@ class ChatViewModel @Inject constructor(
     fun canStreamLiveVoice(toPeerIDOrNull: String?): Boolean =
         liveVoiceTarget(toPeerIDOrNull, channelOrNull = null) != null
 
+    /** How many members of a private group would hear a hold live right now. */
+    fun groupLiveListenerCount(conversationID: String): Int =
+        groupChatSession.liveListenerCount(conversationID)
+
+    /** Opens the sessions that live voice to a private group needs. */
+    fun prepareGroupLiveVoice(conversationID: String) =
+        groupChatSession.prepareLiveVoice(conversationID)
+
     private fun liveVoiceTarget(toPeerIDOrNull: String?, channelOrNull: String?): LiveVoiceTarget? {
         val context = getApplication<Application>().applicationContext
         if (!LiveVoicePreferences.isEnabled(context)) return null
+        if (GroupIds.isGroup(toPeerIDOrNull)) {
+            return groupChatSession.liveVoiceTarget(requireNotNull(toPeerIDOrNull))
+        }
         val mesh = meshAccess.unified
         val recipientPeerID = toPeerIDOrNull?.let {
             PrivateMediaRecipientResolver.resolve(it, mesh)?.meshPeerID

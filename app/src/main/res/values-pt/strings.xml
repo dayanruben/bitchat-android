@@ -110,7 +110,6 @@
     <string name="about_pow_desc_high">alto – proteção forte contra spam</string>
     <string name="about_pow_desc_very_high">muito alto – pode causar atrasos</string>
     <string name="about_pow_desc_extreme">extremo – requer potência computacional significativa</string>
-    <string name="about_network">Rede</string>
     <string name="about_tor_off">Tor desligado</string>
     <string name="about_tor_on">Tor ligado</string>
     <string name="about_tor_route">Encaminhar tráfego de internet através do Tor para maior privacidade.</string>
@@ -124,13 +123,10 @@
 
     <!-- Descrições de conteúdo gerais -->
     <string name="cd_warning">Aviso</string>
-    <string name="cd_unread_message">Mensagem não lida</string>
     <string name="cd_open_map">Abrir mapa</string>
     <string name="cd_remove_bookmark">Remover marcador</string>
     <string name="cd_teleport">Teletransportar</string>
     <string name="cd_leave_channel">Sair do canal</string>
-    <string name="cd_reachable_via_nostr">Alcançável via Nostr</string>
-    <string name="cd_offline_favorite">Favorito (offline)</string>
     <string name="cd_decrease_precision">Diminuir precisão</string>
     <string name="cd_increase_precision">Aumentar precisão</string>
     <string name="cd_scroll_to_bottom">Deslocar para baixo</string>
@@ -201,7 +197,6 @@
 
     <!-- Depuração / Diagnóstico -->
     <string name="debug_tools">Ferramentas de depuração</string>
-    <string name="debug_tools_desc">Ferramentas de programador para diagnóstico e controlo</string>
     <string name="debug_verbose_logging">registo detalhado</string>
     <string name="debug_verbose_hint">Regista entradas/saídas de pares, direção de conexão, retransmissão de pacotes e repetidores</string>
     <string name="debug_bluetooth_roles">Funções Bluetooth</string>
@@ -210,7 +205,6 @@
     <string name="debug_max_server">máx. servidor</string>
     <string name="debug_gatt_client">Cliente GATT</string>
     <string name="debug_max_client">máx. cliente</string>
-    <string name="debug_overall_connections_fmt">Conexões: %1$d / %2$d</string>
     <string name="debug_max_overall">máx. geral</string>
     <string name="debug_packet_relay">Retransmissão de pacotes</string>
     <string name="debug_since_start_fmt">desde o início: %1$d</string>
@@ -220,8 +214,6 @@
     <string name="debug_max_gcs_filter_size_fmt">máx. tamanho do filtro GCS: %1$d bytes (128–1024)</string>
     <string name="debug_target_fpr_fmt">FPR alvo: %1$.2f%%</string>
     <string name="debug_connected_devices">dispositivos ligados</string>
-    <string name="debug_our_device_id_fmt">nosso ID do dispositivo: %1$s</string>
-    <string name="debug_none">nenhum</string>
     <string name="debug_disconnect">desligar</string>
     <string name="debug_recent_scan_results">dispositivos digitalizados recentemente</string>
     <string name="debug_connect">ligar</string>
@@ -245,7 +237,6 @@
     <string name="try_again">Tentar novamente</string>
     <string name="grant_permissions">Conceder permissões</string>
     <string name="location_tracking_warning">O bitchat NÃO rastreia a sua localização</string>
-    <string name="nobody_around">ninguém por perto…</string>
     <string name="you_suffix"> (você)</string>
     <string name="type_a_message_placeholder">Digite uma mensagem…</string>
     <string name="mention">mencionar</string>

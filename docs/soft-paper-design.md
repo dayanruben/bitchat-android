@@ -98,7 +98,7 @@ components:
 - Sheets: `BitchatBottomSheet` (paper, grip, warm scrim), `BitchatSheetTopBar`,
   `BitchatSheetTitle(text, subtitle)`, `CloseButton`.
 - Pages vs sheets: destinations pushed full screen (`BitchatScreenContainer`: messages, private
-  chat, the overview of a person or group, profile, settings, channels, Place Feed, verification, debug) slide in from the side, so their header
+  chat, the overview of a person or group, what was shared in a chat, profile, settings, channels, Place Feed, verification, debug) slide in from the side, so their header
   offers a `BackButton` at the start. Sheets (user actions, security check, walkie-talkie, new
   group, adding members, crew radar) keep the `CloseButton` at the end. `LocalPresentation` tells shared headers
   which one they are in; a sheet opened from inside a page still gets its close button.
@@ -147,14 +147,22 @@ read as a second family.
   play and pause, and the bearing arrow in Crew Radar.
 - **Avatars** keep their tinted disc: it is the person's identity, not an icon's container.
 
-## Onboarding and recovery
+## Permissions, startup and recovery
 
-- Each step asks for one thing: `OnboardingPrompt` puts a `PaperHeroIcon`, a headline and one short
-  explanation below the bitchat wordmark. The glyph starts at the same height on every step. The permission list is the only step made of rows, with a
-  green check on what is already granted.
-- The primary pill is always last, so it sits in the same place on every step; **Skip** is a text
-  button above it. While a request is in flight the pill keeps its place and shows a spinner.
-- The wipe recovery screen is the same prompt with a red glyph and a destructive pill.
+- A fresh install opens on the First Hop welcome, once: a held "hi" hops across phones, then a
+  name, then **Turn on nearby chat**, which lands in chat with Android's dialog over the nearby
+  card. Skipping lands there too, without the dialog. Updates never show it.
+- There are no permission steps: each permission is asked for where it is used. Nearby chat is a
+  `card` in the empty timeline with a hero glyph, then a slim row under the header. The other
+  prompts are cards above the composer, with **Not now** as a text button before the ink pill.
+- A row for something that is off (people list, walkie-talkie, groups, the Permissions group in
+  settings) has a muted line glyph and a compact tonal pill, which moves below the text when it
+  would not fit beside it.
+- `OnboardingPrompt` remains for full-screen states: a `PaperHeroIcon`, a headline and one short
+  explanation below the bitchat wordmark, with the primary pill last. While a request is in flight
+  the pill keeps its place and shows a spinner.
+- The startup error and wipe recovery screens are that prompt with a red glyph; the wipe one has a
+  destructive pill.
 
 ## Crew Radar
 
@@ -182,12 +190,23 @@ read as a second family.
   the last row of Settings, in red.
 - In a private chat the avatar and name are one target, which reaches to the actions on the right.
   It opens the overview, a page of its own: a large avatar, the name and one line of state
-  (`OverviewHero`), then Verify, Favorite, Mute and Block for a person, or the members of a group.
-  The chat stays open behind it. Actions that cannot work, such as
-  Favorite for someone known only by a Nostr key, are left out.
+  (`OverviewHero`), then round buttons for what to do now (`OverviewActions`): Message (a person
+  only), Walkie-talkie and Mute, which is filled with `action` while on. The chat stays open behind
+  it. Actions that cannot work are left out and the rest stay centred: Walkie-talkie needs someone
+  on the mesh, Favorite needs more than a Nostr key.
+- **A person** goes on with Verify and Favorite, Shared, the groups in common and Block. **A group**
+  goes on with Crew radar, Shared, its members and Leave. Members lead to their profile, whose
+  Message opens a chat; admins also get the ⋮ menu to manage them. Going back retraces the pages.
+- **Shared** is one line of the latest photos and files (`SharedMediaStrip`). When there are more,
+  its label leads to all of them: photos as a grid, files as a list. Sections with nothing in them
+  are not shown.
+- The Crew radar row says the one thing that matters now: who asked for help (red), then our own
+  sharing, then how many others share. It never reads the location itself.
 - A chat is encrypted unless the header says otherwise: a lock appears only when the secure session
   failed, open and red. A failed session is red everywhere, even for a verified person.
-- Blocking covers every identity we know, mesh and Nostr, and closes the chat. Tapping a blocked person in Messages offers to unblock them.
+- Blocking covers every identity we know, mesh and Nostr, and closes the chat.
+  Everyone blocked is listed in Settings, with a button to unblock them. Their profile and their row
+  in Messages offer it too.
 
 ## Conversation
 

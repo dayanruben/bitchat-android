@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bitchat.android.R
@@ -86,7 +87,9 @@ import com.bitchat.android.groups.GroupContact
 import com.bitchat.android.groups.GroupMember
 import com.bitchat.android.groups.GroupRuntime
 import com.bitchat.android.groups.MemberRoute
+import com.bitchat.android.onboarding.AccessPromptsViewModel
 import com.bitchat.android.ui.theme.LocalPaperPalette
+import com.bitchat.android.ui.walkie.WalkieTarget
 import com.bitchat.android.ui.theme.colorForPeer
 import com.bitchat.android.ui.theme.PaperType
 import kotlinx.coroutines.delay
@@ -100,7 +103,11 @@ private val StringSetSaver = listSaver<Set<String>, String>(
 )
 
 @Composable
-internal fun NewGroupSheet(viewModel: ChatViewModel, onDismiss: () -> Unit) {
+internal fun NewGroupSheet(
+    viewModel: ChatViewModel,
+    accessPrompts: AccessPromptsViewModel,
+    onDismiss: () -> Unit
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -185,6 +192,7 @@ internal fun NewGroupSheet(viewModel: ChatViewModel, onDismiss: () -> Unit) {
                 else R.string.group_add_members,
                 count = selected.size
             )
+            NearbyOffCard(accessPrompts, Modifier.padding(bottom = 12.dp))
             CandidateList(
                 candidates = candidates,
                 selected = selected,
@@ -219,14 +227,22 @@ private fun GroupHeading(@StringRes title: Int, count: Int) {
     )
 }
 
-/** Members of a group, and for admins the ways to change who they are. */
+/** A group: what can be done with it, what was shared in it, and its members, whom admins manage. */
 @Composable
 internal fun GroupInfoPage(
     group: BitchatGroup,
     viewModel: ChatViewModel,
-    onDismiss: () -> Unit
+    accessPrompts: AccessPromptsViewModel,
+    onDismiss: () -> Unit,
+    onOpenWalkieTalkie: (WalkieTarget) -> Unit,
+    onOpenMember: (GroupMember) -> Unit,
+    onShowSharedMedia: () -> Unit
 ) {
     val palette = LocalPaperPalette.current
+    val isMuted = rememberIsMuted(group.peerID, viewModel)
+    val isLiveVoiceEnabled = rememberIsLiveVoiceEnabled()
+    val media = rememberSharedMedia(group.peerID, viewModel).orEmpty()
+    var showsRadar by rememberSaveable { mutableStateOf(false) }
     val myFingerprint = remember { viewModel.getMyFingerprint().lowercase() }
     val canManage = group.isAdmin(myFingerprint)
     val routes = memberRoutes(group, viewModel)
@@ -281,6 +297,30 @@ internal fun GroupInfoPage(
             }
         }
         item {
+            OverviewActions {
+                // Live voice reaches only members with a session on the mesh.
+                if (isLiveVoiceEnabled && routes.any { (member, route) ->
+                        route == MemberRoute.MESH && member != myFingerprint
+                    }
+                ) {
+                    OverviewAction(
+                        label = stringResource(R.string.walkie_title),
+                        icon = PaperIcons.Radio,
+                        onClick = { onOpenWalkieTalkie(WalkieTarget.Group(group.peerID, group.name)) }
+                    )
+                }
+                MuteAction(isMuted, onToggle = { viewModel.toggleConversationMuted(group.peerID) })
+            }
+        }
+        item {
+            PaperCard(modifier = Modifier.fillMaxWidth()) {
+                CrewRadarRow(group, myFingerprint, onOpen = { showsRadar = true })
+            }
+        }
+        if (media.isNotEmpty()) {
+            item { SharedMediaStrip(media, onShowAll = onShowSharedMedia) }
+        }
+        item {
             PaperSectionHeader(stringResource(R.string.group_members))
             PaperCard(modifier = Modifier.fillMaxWidth()) {
                 group.members.forEachIndexed { index, member ->
@@ -301,7 +341,8 @@ internal fun GroupInfoPage(
                         onSetAdmin = { isAdmin ->
                             change { setAdmin(group.peerID, member.fingerprint, isAdmin) }
                         },
-                        onRemove = { removing = member }
+                        onRemove = { removing = member },
+                        onOpen = { onOpenMember(member) }
                     )
                 }
                 if (canManage && group.members.size < BitchatGroup.MAX_MEMBERS) {
@@ -334,10 +375,19 @@ internal fun GroupInfoPage(
         }
     }
 
+    if (showsRadar) {
+        CrewRadarSheet(
+            group = group,
+            myFingerprint = myFingerprint,
+            accessPrompts = accessPrompts,
+            onDismiss = { showsRadar = false }
+        )
+    }
     if (isAdding) {
         AddMembersSheet(
             group = group,
             viewModel = viewModel,
+            accessPrompts = accessPrompts,
             onAdd = { fingerprints ->
                 isAdding = false
                 change { invite(group.peerID, fingerprints) }
@@ -369,6 +419,7 @@ internal fun GroupInfoPage(
 private fun AddMembersSheet(
     group: BitchatGroup,
     viewModel: ChatViewModel,
+    accessPrompts: AccessPromptsViewModel,
     onAdd: (List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -386,6 +437,7 @@ private fun AddMembersSheet(
         }
     ) {
         item {
+            NearbyOffCard(accessPrompts, Modifier.padding(bottom = 12.dp))
             CandidateList(
                 candidates = candidates,
                 selected = selected,
@@ -405,7 +457,9 @@ private fun MemberRow(
     canManage: Boolean,
     isAdmin: Boolean,
     onSetAdmin: (Boolean) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    /** Opens their profile. There is none of ourselves here. */
+    onOpen: () -> Unit
 ) {
     val palette = LocalPaperPalette.current
     var isMenuOpen by remember { mutableStateOf(false) }
@@ -426,9 +480,14 @@ private fun MemberRow(
         avatarName = member.nickname,
         details = details.joinToString(" · "),
         detailDot = routeColor,
-        isSelf = isSelf
+        isSelf = isSelf,
+        modifier = if (isSelf) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen)
     ) {
-        if (!canManage) return@PersonRow
+        if (!canManage) {
+            // As far from the edge as in the rows of the other cards.
+            if (!isSelf) Box(Modifier.padding(end = 8.dp)) { RowChevron() }
+            return@PersonRow
+        }
         Box {
             PaperIconButton(
                 icon = PaperIcons.EllipsisVertical,
@@ -636,6 +695,7 @@ internal fun ConfirmationDialog(
     @StringRes confirm: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    @StringRes dismiss: Int = android.R.string.cancel,
     confirmStyle: PaperButtonStyle = PaperButtonStyle.Destructive
 ) {
     PaperAlertDialog(
@@ -651,7 +711,7 @@ internal fun ConfirmationDialog(
             style = confirmStyle
         ),
         dismiss = PaperDialogAction(
-            text = stringResource(android.R.string.cancel),
+            text = stringResource(dismiss),
             onClick = onDismiss,
             style = PaperButtonStyle.Text
         )
@@ -671,7 +731,7 @@ internal fun GroupSheet(
         onDismissRequest = onDismiss,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
-        TitledList(title, onDismiss, bottomBar, content)
+        TitledList(title, onDismiss, bottomBar, content = content)
     }
 }
 
@@ -684,6 +744,9 @@ internal fun TitledList(
     @StringRes title: Int,
     onDismiss: () -> Unit,
     bottomBar: (@Composable () -> Unit)? = null,
+    /** Zero for items that bring their own margin. */
+    horizontalPadding: Dp = PaperSpacing.Screen,
+    itemSpacing: Dp = PaperSpacing.Group,
     content: LazyListScope.() -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -701,12 +764,12 @@ internal fun TitledList(
                 .fillMaxWidth()
                 .weight(1f),
             contentPadding = PaddingValues(
-                start = PaperSpacing.Screen,
-                end = PaperSpacing.Screen,
+                start = horizontalPadding,
+                end = horizontalPadding,
                 top = 8.dp,
                 bottom = 32.dp + if (bottomBar == null) navigationBar else 0.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(PaperSpacing.Group),
+            verticalArrangement = Arrangement.spacedBy(itemSpacing),
             content = content
         )
         if (bottomBar != null) {

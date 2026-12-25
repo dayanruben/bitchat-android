@@ -1,10 +1,10 @@
 package com.bitchat.android.groups
 
+import com.bitchat.android.service.notifications.messagePreviewLabels
 import com.bitchat.android.R
 import com.bitchat.android.features.voice.LiveVoiceManager
 import com.bitchat.android.model.BitchatMessage
 import com.bitchat.android.model.BitchatMessageType
-import com.bitchat.android.model.OwnMessages
 import com.bitchat.android.model.PeerNickname
 import com.bitchat.android.model.ReactionHistory
 import com.bitchat.android.model.RemoteMediaReference
@@ -139,27 +139,26 @@ internal class GroupInbox(
         val sender = PeerNickname.clean(member.nickname)
             ?: PeerNickname.orAnonymous(plaintext.senderNickname, member.fingerprint)
         val crew = plaintext.crew
-        crew?.let {
-            crewRadar.record(group.peerID, member.fingerprint, sender, it, timestampMs)
+        val isLatestCheckIn = crew != null &&
+            crewRadar.record(group.peerID, member.fingerprint, sender, crew, timestampMs)
+        // One that expired or was overtaken by a newer one says nothing about the member any more.
+        val checkIn = crew?.checkIn?.takeIf { isLatestCheckIn }
+        val notifyCheckIn = { latest: CrewCheckInPayload ->
+            environment.notifyCrewCheckIn(
+                conversationID = group.peerID,
+                groupName = group.name,
+                senderNickname = sender,
+                senderFingerprint = member.fingerprint,
+                checkIn = latest,
+                hasLocation = crew?.location != null
+            )
         }
-        val checkIn = crew?.checkIn
         val withinNotifyWindow = nowMs - timestampMs <= NOTIFICATION_WINDOW_MS
-        val withinCheckInLifetime = nowMs - timestampMs < CrewRadarStore.CHECK_IN_TTL_MS
         // A Crew Mode pin alone has no text and only updates the radar. A textless check-in still
         // alerts the crew while it is live on the radar so a minimal sender cannot drop a notice.
         if (plaintext.content.isBlank()) {
-            if (checkIn != null &&
-                withinCheckInLifetime &&
-                recordTextlessCheckIn(group.peerID, plaintext.messageID) &&
-                !environment.isViewing(group.peerID)
-            ) {
-                environment.notifyCrewCheckIn(
-                    conversationID = group.peerID,
-                    groupName = group.name,
-                    senderNickname = sender,
-                    checkIn = checkIn,
-                    hasLocation = crew.location != null
-                )
+            if (checkIn != null && recordTextlessCheckIn(group.peerID, plaintext.messageID)) {
+                notifyCheckIn(checkIn)
             }
             return
         }
@@ -173,7 +172,7 @@ internal class GroupInbox(
             timestamp = Date(timestampMs),
             isPrivate = true,
             recipientNickname = group.name,
-            senderPeerID = member.fingerprint.take(16),
+            senderPeerID = member.fingerprint.take(BitchatGroup.SENDER_ID_LENGTH),
             // A reference keeps its shared ID once the content becomes a local path.
             wireMessageID = plaintext.messageID.takeIf { type != BitchatMessageType.Message }
         )
@@ -212,23 +211,16 @@ internal class GroupInbox(
         if (!absorbed && appended && triggerInternetWalkie != null) {
             triggerInternetWalkie(message)
         }
-        if (isNew && !environment.isViewing(group.peerID) && withinNotifyWindow) {
-            if (checkIn != null && withinCheckInLifetime) {
-                environment.notifyCrewCheckIn(
-                    conversationID = group.peerID,
-                    groupName = group.name,
-                    senderNickname = sender,
-                    checkIn = checkIn,
-                    hasLocation = crew.location != null
-                )
-            } else {
-                val text = notificationText(message, group.peerID) ?: return
-                environment.notify(
-                    group.peerID,
-                    environment.text(R.string.group_notification_title, sender, group.name),
-                    text
-                )
-            }
+        if (!isNew) return
+        if (checkIn != null) {
+            notifyCheckIn(checkIn)
+        } else if (!environment.isViewing(group.peerID) && withinNotifyWindow) {
+            val text = notificationText(message, group.peerID) ?: return
+            environment.notify(
+                group.peerID,
+                environment.text(R.string.group_notification_title, sender, group.name),
+                text
+            )
         }
     }
 
@@ -242,11 +234,10 @@ internal class GroupInbox(
 
     /** What a notification says about [message], or null for a reaction taken back. */
     private fun notificationText(message: BitchatMessage, conversationID: String): String? {
-        // Anyone in a group can share a nickname, so own messages are known by peer ID only.
-        val isOwn = OwnMessages.matcher(environment.myPeerID, nickname = null)
         val conversation = environment.conversation(conversationID)
+        val isOwn = { it: BitchatMessage -> it.isFromSelf(environment.myPeerID) }
         if (ReactionHistory.isRemoval(message, conversation, isOwn, isGroup = true)) return null
-        return NotificationTextUtils.buildPrivateMessagePreview(message)
+        return NotificationTextUtils.buildPrivateMessagePreview(message, messagePreviewLabels(environment::text))
     }
 
     private fun learnRoute(

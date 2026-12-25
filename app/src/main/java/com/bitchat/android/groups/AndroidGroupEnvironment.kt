@@ -29,7 +29,6 @@ import com.bitchat.android.services.ContactIdentityResolver
 import com.bitchat.android.services.ConversationListPreferences
 import com.bitchat.android.services.DataManager
 import com.bitchat.android.service.notifications.NotificationManager
-import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -408,9 +407,9 @@ internal class AndroidGroupEnvironment(
         notifications.removeConversationShortcut(conversationID)
     }
 
-    override fun addSystemMessage(text: String) = AppStateStore.addPublicMessage(
-        BitchatMessage(sender = "system", content = text, timestamp = Date(), isRelay = false)
-    )
+    override fun addSystemMessage(text: String) {
+        AppStateStore.addPublicMessage(BitchatMessage.appNotice(text))
+    }
 
     override fun isViewing(conversationID: String): Boolean =
         isInForeground() && AppStateStore.selectedPrivateChatPeer.value == conversationID
@@ -443,6 +442,7 @@ internal class AndroidGroupEnvironment(
         conversationID: String,
         groupName: String,
         senderNickname: String,
+        senderFingerprint: String,
         checkIn: CrewCheckInPayload,
         hasLocation: Boolean
     ) {
@@ -451,6 +451,7 @@ internal class AndroidGroupEnvironment(
             groupPeerID = conversationID,
             groupName = groupName,
             senderNickname = senderNickname,
+            senderFingerprint = senderFingerprint,
             checkIn = checkIn,
             hasLocation = hasLocation
         )

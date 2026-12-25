@@ -54,17 +54,14 @@ data object LocationChannelsRoute : AppRoute
 data object PlaceFeedRoute : AppRoute
 
 @Serializable
+data object NoticesRoute : AppRoute
+
+@Serializable
 data class VerificationRoute(
     val peerID: String? = null,
     /** Opens on the camera instead of on our own code. */
     val scans: Boolean = false
 ) : AppRoute
-
-@Serializable
-data class ChatUserRoute(
-    val nickname: String,
-    val messageID: String? = null
-) : AppRoute, SheetRoute
 
 @Serializable
 data class SecurityVerificationRoute(val conversationID: String) : AppRoute, SheetRoute
@@ -95,8 +92,8 @@ object AppRouteCodec {
         DebugSettingsRoute -> "debug_settings"
         LocationChannelsRoute -> "location_channels"
         PlaceFeedRoute -> "place_feed"
+        NoticesRoute -> "notices"
         is VerificationRoute -> "verification$SEP${route.peerID.orEmpty()}$SEP${if (route.scans) "scan" else ""}"
-        is ChatUserRoute -> "chat_user$SEP${route.nickname}$SEP${route.messageID.orEmpty()}"
         is SecurityVerificationRoute -> "security_verification$SEP${route.conversationID}"
         is WalkieTalkieRoute -> if (route.peerID == null) {
             "walkie_talkie"
@@ -123,13 +120,11 @@ object AppRouteCodec {
             "debug_settings" -> DebugSettingsRoute
             "location_channels" -> LocationChannelsRoute
             "place_feed" -> PlaceFeedRoute
+            "notices" -> NoticesRoute
             "verification" -> VerificationRoute(
                 peerID = parts.getOrNull(1)?.takeIf(String::isNotEmpty),
                 scans = parts.getOrNull(2) == "scan"
             )
-            "chat_user" -> parts.getOrNull(1)?.takeIf(String::isNotEmpty)?.let { nick ->
-                ChatUserRoute(nick, parts.getOrNull(2)?.takeIf(String::isNotEmpty))
-            }
             "security_verification" ->
                 parts.getOrNull(1)?.takeIf(String::isNotEmpty)?.let(::SecurityVerificationRoute)
             "walkie_talkie" -> {

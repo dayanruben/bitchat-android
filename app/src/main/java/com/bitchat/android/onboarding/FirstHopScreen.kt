@@ -11,9 +11,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -68,6 +68,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -78,8 +80,10 @@ import com.bitchat.android.R
 import com.bitchat.android.core.ui.component.paper.PaperButton
 import com.bitchat.android.core.ui.component.paper.PaperButtonStyle
 import com.bitchat.android.core.ui.component.paper.PaperIcons
+import com.bitchat.android.core.ui.component.paper.PaperReveal
 import com.bitchat.android.core.ui.component.paper.PaperShapes
 import com.bitchat.android.core.ui.component.paper.PaperSpacing
+import com.bitchat.android.core.ui.component.paper.PaperSwap
 import com.bitchat.android.core.ui.component.paper.paperTextFieldColors
 import com.bitchat.android.ui.theme.BitchatMotion
 import com.bitchat.android.ui.theme.LocalPaperPalette
@@ -112,7 +116,7 @@ internal fun FirstHopScreen(
     val scene = remember { FirstHopSceneState(step) }
     val haptics = LocalHapticFeedback.current
 
-    LaunchedEffect(Unit) { scene.loseSignal() }
+    LaunchedEffect(Unit) { scene.showMark() }
     LaunchedEffect(sending) {
         // Only from the first step: a restored later step has its "hi" delivered already.
         if (!sending || step != FirstHopStep.SEND) return@LaunchedEffect
@@ -131,6 +135,12 @@ internal fun FirstHopScreen(
         modifier = modifier
             .imePadding()
             .padding(horizontal = PaperSpacing.Screen),
+        header = {
+            Row(modifier = Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                FirstHopMark(state = scene)
+                OnboardingWordmark()
+            }
+        },
         scene = { FirstHopScene(state = scene, name = name) },
         copy = {
             AnimatedContent(
@@ -170,31 +180,31 @@ internal fun FirstHopScreen(
             }
         },
         actions = {
-            Column(
-                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            Column(modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)) {
                 // The last step only turns nearby chat on, which chat offers anyway, so it needs no skip.
-                if (step != FirstHopStep.LIVE) {
+                PaperReveal(step != FirstHopStep.LIVE) {
                     PaperButton(
                         text = stringResource(R.string.skip),
                         onClick = { onFinish(name, false) },
                         style = PaperButtonStyle.Text,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     )
                 }
-                when (step) {
-                    FirstHopStep.SEND -> HoldToSendButton(
-                        enabled = !sending,
-                        onHoldChange = { held ->
-                            scene.holding = held
-                            if (!held) releasedEarly = true
-                        },
-                        onSend = { sending = true },
-                    )
-                    FirstHopStep.DELIVERED -> PrimaryAction(R.string.first_hop_next) { step = FirstHopStep.NAME }
-                    FirstHopStep.NAME -> PrimaryAction(R.string.first_hop_name_action) { step = FirstHopStep.LIVE }
-                    FirstHopStep.LIVE -> PrimaryAction(R.string.first_hop_live_action) { onFinish(name, true) }
+                // From the second step on it is one button that changes its label.
+                PaperSwap(step, contentKey = { it == FirstHopStep.SEND }) { shown ->
+                    when (shown) {
+                        FirstHopStep.SEND -> HoldToSendButton(
+                            enabled = !sending,
+                            onHoldChange = { held ->
+                                scene.holding = held
+                                if (!held) releasedEarly = true
+                            },
+                            onSend = { sending = true },
+                        )
+                        FirstHopStep.DELIVERED -> PrimaryAction(R.string.first_hop_next) { step = FirstHopStep.NAME }
+                        FirstHopStep.NAME -> PrimaryAction(R.string.first_hop_name_action) { step = FirstHopStep.LIVE }
+                        FirstHopStep.LIVE -> PrimaryAction(R.string.first_hop_live_action) { onFinish(name, true) }
+                    }
                 }
             }
         },
@@ -207,6 +217,7 @@ internal fun FirstHopScreen(
  */
 @Composable
 private fun FirstHopLayout(
+    header: @Composable () -> Unit,
     scene: @Composable () -> Unit,
     copy: @Composable () -> Unit,
     actions: @Composable () -> Unit,
@@ -214,16 +225,16 @@ private fun FirstHopLayout(
 ) {
     Layout(
         contents = listOf(
-            { OnboardingWordmark(modifier = Modifier.padding(top = 20.dp)) },
+            header,
             scene,
             { Box(Modifier.verticalScroll(rememberScrollState())) { copy() } },
             actions,
         ),
         modifier = modifier,
-    ) { (wordmark, sceneArea, copyArea, actionArea), constraints ->
+    ) { (headerArea, sceneArea, copyArea, actionArea), constraints ->
         val width = constraints.maxWidth
         val loose = Constraints(maxWidth = width)
-        val top = wordmark.first().measure(loose)
+        val top = headerArea.first().measure(loose)
         val bottom = actionArea.first().measure(Constraints.fixedWidth(width))
         val room = (constraints.maxHeight - top.height - bottom.height).coerceAtLeast(0)
         // The scene keeps a fifth of the room, unless that would squeeze the copy, as with the keyboard up.
@@ -259,16 +270,29 @@ private fun StepCopy(title: String, body: String, below: @Composable () -> Unit 
                 },
         )
         Spacer(Modifier.height(10.dp))
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyLarge,
-            color = palette.inkMuted,
-            textAlign = TextAlign.Center,
+        // "Keep holding" and "Passing it on" change only this line. The copy as a whole eases its height.
+        AnimatedContent(
+            targetState = body,
             modifier = Modifier
                 .padding(horizontal = OnboardingCopyInset)
-                // "Keep holding" and "Passing it on" change only this line.
-                .semantics { liveRegion = LiveRegionMode.Polite },
-        )
+                // One node whose words change, so that a screen reader reads the new ones.
+                .clearAndSetSemantics {
+                    text = AnnotatedString(body)
+                    liveRegion = LiveRegionMode.Polite
+                },
+            contentAlignment = Alignment.TopCenter,
+            transitionSpec = {
+                fadeIn(tween(BitchatMotion.STANDARD_MS)) togetherWith fadeOut(tween(BitchatMotion.QUICK_MS)) using null
+            },
+            label = "firstHopBody",
+        ) { shown ->
+            Text(
+                text = shown,
+                style = MaterialTheme.typography.bodyLarge,
+                color = palette.inkMuted,
+                textAlign = TextAlign.Center,
+            )
+        }
         below()
     }
 }

@@ -38,8 +38,8 @@ bitchat is designed with privacy as its foundation. We believe private communica
    - Stored encrypted on your device
    - You can delete this at any time
 
-4. **Nearby Chat History**
-   - Messages, photos, voice notes, videos and files of the public Nearby chat, sent and received
+4. **Mesh Chat History**
+   - Messages, photos, voice notes, videos and files of the public mesh chat, sent and received
    - Kept on your device so they are still there when you reopen the app within 6 hours after they were sent
    - Deleted after that. What the open app still shows, and its files, stay until the app ends; if the app is not running, deletion waits until it runs again
    - Message contents are stored encrypted; message IDs, times and sizes are not. Media files are stored in the app's private storage
@@ -133,6 +133,7 @@ bitchat asks for location only when you use a feature that needs it, and never f
 - **How we use it:** There are two separate switches, both off by default:
   - **Show my position** reads your location only while the radar is open. It stays on your device and is never sent.
   - **Share live location** sends your precise position to the members of that group for the time you choose. It keeps running with the app closed, a notification shows it, and you can stop it there at any time.
+- **On a watch:** The same two switches use the watch's own location, and it is sent over Bluetooth only.
 - **Privacy protection:** Shared positions are end-to-end encrypted, kept in memory only, and disappear within two minutes after you stop sharing.
 
 **We do not collect, store, or share your location history.** Location data is processed locally on your device to enable these specific features.
@@ -144,7 +145,7 @@ bitchat does not knowingly collect information from children. The app has no age
 ## Data Retention
 
 - **Messages**: Deleted from memory when app closes (unless room retention is enabled)
-- **Nearby Chat**: Kept on your device for 6 hours, or longer while the app keeps running (see above)
+- **Mesh Chat**: Kept on your device for 6 hours, or longer while the app keeps running (see above)
 - **Identity Key**: Persists until you delete the app
 - **Favorites**: Persist until you remove them or delete the app
 - **Everything Else**: Exists only during active sessions
